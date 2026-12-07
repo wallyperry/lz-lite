@@ -3,76 +3,39 @@ package run.perry.lz.utils
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentTransaction
+import androidx.lifecycle.Lifecycle
 import kotlin.reflect.KClass
 
 class FragmentSwitcher(
     private val activity: FragmentActivity,
     private val containerId: Int
 ) {
-
-    private var currentFragment: Fragment? = null
-    private val fragmentCache = mutableMapOf<String, Fragment>()
-
-    fun isCurrent(fragment: Fragment): Boolean = fragment == currentFragment
-
-    /**
-     * 切换到指定的 Fragment 类
-     */
-    fun <T : Fragment> switchTo(fragmentClass: KClass<T>) {
-        val tag = fragmentClass.simpleName ?: return
-        val fragmentManager = activity.supportFragmentManager
-        val transaction = fragmentManager.beginTransaction()
-
-        // 淡入淡出动画
-        transaction.setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
-
-        // 如果当前已经是该 Fragment，跳过
-        if (currentFragment?.tag == tag) return
-
-        // 尝试从 FragmentManager 或缓存中获取
-        val targetFragment = fragmentManager.findFragmentByTag(tag)
-            ?: fragmentCache.getOrPut(tag) {
-                fragmentClass.java.getDeclaredConstructor().newInstance()
-            }
-
-        // 隐藏当前 Fragment
-        currentFragment?.let {
-            transaction.hide(it)
-        }
-
-        // 显示或添加目标 Fragment
-        if (!targetFragment.isAdded) {
-            transaction.add(containerId, targetFragment, tag)
-        } else {
-            transaction.show(targetFragment)
-        }
-
-        currentFragment = targetFragment
-        transaction.commit()
+    private var current = activity.supportFragmentManager.fragments.lastOrNull {
+        it.id == containerId && !it.isHidden
     }
 
-    /**
-     * 也可以支持直接传入 Fragment 实例（可选扩展）
-     */
-    fun switchTo(fragment: Fragment) {
-        val tag = fragment::class.java.simpleName
-        val fragmentManager = activity.supportFragmentManager
-        val transaction = fragmentManager.beginTransaction()
+    fun isCurrent(fragmentClass: KClass<out Fragment>): Boolean = current?.tag == fragmentClass.java.simpleName
 
-        // 淡入淡出动画
-        transaction.setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
+    fun switchTo(fragmentClass: KClass<out Fragment>) {
+        if (isCurrent(fragmentClass)) return
+        val manager = activity.supportFragmentManager
+        if (manager.isStateSaved) return
+        val tag = fragmentClass.java.simpleName
+        val fragment = manager.findFragmentByTag(tag)
+            ?: manager.fragmentFactory.instantiate(activity.classLoader, fragmentClass.java.name)
 
-        if (currentFragment?.tag == tag) return
-
-        currentFragment?.let { transaction.hide(it) }
-
-        if (!fragment.isAdded) {
-            transaction.add(containerId, fragment, tag)
-        } else {
-            transaction.show(fragment)
-        }
-
-        currentFragment = fragment
-        transaction.commit()
+        manager.beginTransaction()
+            .setReorderingAllowed(true)
+            .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
+            .apply {
+                current?.let {
+                    hide(it)
+                    setMaxLifecycle(it, Lifecycle.State.STARTED)
+                }
+                if (fragment.isAdded) show(fragment) else add(containerId, fragment, tag)
+                setMaxLifecycle(fragment, Lifecycle.State.RESUMED)
+            }
+            .commit()
+        current = fragment
     }
 }

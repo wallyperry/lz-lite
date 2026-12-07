@@ -3,11 +3,13 @@ package run.perry.lz.player
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -38,7 +40,15 @@ class MusicService : MediaSessionService() {
                 .setAllowCrossProtocolRedirects(true)
         )
 
-        val mediaSourceFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
+        val cachedDataSource = ResolvingDataSource.Factory(dataSourceFactory) { spec ->
+            if (spec.uri.scheme == "https" || spec.uri.scheme == "http") {
+                val uri = ProxyCacheManager.getProxyUrl(spec.uri.toString()).toUri()
+                spec.withUri(uri)
+            } else {
+                spec
+            }
+        }
+        val mediaSourceFactory = ProgressiveMediaSource.Factory(cachedDataSource)
 
         player = ExoPlayer.Builder(appContext())
             .setAudioAttributes(AudioAttributes.DEFAULT, true)

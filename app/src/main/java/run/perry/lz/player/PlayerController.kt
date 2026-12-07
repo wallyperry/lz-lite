@@ -11,31 +11,30 @@ interface PlayerController {
     val playState: StateFlow<PlayState>
     val songDuration: StateFlow<Long>
     val playProgress: StateFlow<Long>
-    val bufferingPercent: StateFlow<Int>
     val bufferedPosition: StateFlow<Long>
     val playMode: StateFlow<PlayMode>
     val sleepTimer: LiveData<Long>
 
     @MainThread
-    fun add(song: MediaItem)
+    fun add(song: MediaItem, onComplete: () -> Unit = {})
 
     @MainThread
-    fun addAndPlay(song: MediaItem)
+    fun addAndPlay(song: MediaItem, onComplete: () -> Unit = {})
 
     @MainThread
-    fun addAll(songList: List<MediaItem>)
+    fun addAll(songList: List<MediaItem>, onComplete: () -> Unit = {})
 
     @MainThread
-    fun replaceAll(songList: List<MediaItem>, song: MediaItem)
+    fun replaceAll(songList: List<MediaItem>, song: MediaItem, onComplete: () -> Unit = {})
 
     @MainThread
     fun play(mediaId: String)
 
     @MainThread
-    fun delete(song: MediaItem)
+    fun delete(mediaId: String, onComplete: () -> Unit = {})
 
     @MainThread
-    fun clearPlaylist()
+    fun clearPlaylist(onComplete: () -> Unit = {})
 
     @MainThread
     fun playPause()
@@ -50,16 +49,10 @@ interface PlayerController {
     fun seekTo(msec: Int)
 
     @MainThread
-    fun getAudioSessionId(): Int
-
-    @MainThread
     fun setPlayMode(mode: PlayMode)
 
     @MainThread
     fun stop()
-
-    @MainThread
-    fun isPlaying(songId: String?): Boolean
 
     @MainThread
     fun setSleepTimer(min: Long)

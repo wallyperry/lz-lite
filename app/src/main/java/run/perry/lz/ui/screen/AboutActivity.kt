@@ -1,7 +1,6 @@
 package run.perry.lz.ui.screen
 
 import android.content.Intent
-import com.gyf.immersionbar.ktx.immersionBar
 import com.umeng.analytics.MobclickAgent
 import run.perry.lz.BuildConfig
 import run.perry.lz.R
@@ -54,12 +53,6 @@ class AboutActivity : BaseActivity<ActivityAboutBinding>({ ActivityAboutBinding.
     }
 
     private fun initBar() {
-        immersionBar {
-            statusBarView(binding.statusBarView)
-            statusBarDarkFont(true)
-            navigationBarColor(R.color.white)
-            navigationBarDarkIcon(true)
-        }
         binding.ibBack.setOnClickListener { backPressed() }
     }
 }

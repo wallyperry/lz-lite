@@ -1,12 +1,17 @@
 package run.perry.lz.ui.state
 
-import androidx.media3.common.MediaItem
 import run.perry.lz.base.IUiState
 
 data class LyricState(val lyricUiState: LyricUiState) : IUiState
 
-sealed class LyricUiState {
-    object INIT : LyricUiState()
-    data class SUCCESS(val filepath: String) : LyricUiState()
-    data class ERROR(val item: MediaItem) : LyricUiState()
+sealed interface LyricUiState {
+    val mediaId: String?
+
+    data object Empty : LyricUiState {
+        override val mediaId: String? = null
+    }
+
+    data class Loading(override val mediaId: String) : LyricUiState
+    data class Ready(override val mediaId: String, val path: String) : LyricUiState
+    data class Unavailable(override val mediaId: String) : LyricUiState
 }

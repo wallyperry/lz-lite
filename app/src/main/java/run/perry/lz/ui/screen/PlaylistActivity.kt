@@ -1,26 +1,20 @@
 package run.perry.lz.ui.screen
 
+import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.gyf.immersionbar.ktx.immersionBar
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import run.perry.lz.R
 import run.perry.lz.base.BaseActivity
 import run.perry.lz.databinding.ActivityPlaylistBinding
 import run.perry.lz.player.PlayerManager
-import run.perry.lz.player.ProxyCacheManager
 import run.perry.lz.ui.adapter.MusicAdapter
+import run.perry.lz.ui.adapter.withCacheStatus
 import run.perry.lz.ui.components.TipsDialog
 import run.perry.lz.ui.vm.PlaylistViewModel
-import run.perry.lz.utils.Log
 import run.perry.lz.utils.collectLatestOnLifecycle
 import run.perry.lz.utils.inflateStateView
+import run.perry.lz.utils.playableUrl
 import run.perry.lz.utils.showDynamicPopup
-import run.perry.lz.utils.toMediaItem
 import run.perry.lz.utils.toMusicEntities
 import run.perry.lz.utils.toastError
 import run.perry.lz.utils.toastSuccess
@@ -29,47 +23,23 @@ class PlaylistActivity : BaseActivity<ActivityPlaylistBinding>({ ActivityPlaylis
 
     private val rvAdapter by lazy { MusicAdapter(true) }
     private val mViewModel by viewModel<PlaylistViewModel>()
-    private var mCurrentPlayingIndex = 0
 
     override fun main() {
 
         initBar()
         initRecyclerView()
 
+        rvAdapter.observePlayback(this)
         binding.fab.setOnClickListener {
-            binding.recyclerView.smoothScrollToPosition(mCurrentPlayingIndex)
+            val index = rvAdapter.items.indexOfFirst { it.id == rvAdapter.playingId }
+            if (index >= 0) binding.recyclerView.smoothScrollToPosition(index)
         }
 
-        PlayerManager.getController().currentSong.observe(this) {
-            if (it == null) return@observe
-            CoroutineScope(Dispatchers.Main).launch {
-                val list = rvAdapter.items.toMutableList()
-                withContext(Dispatchers.IO) {
-                    list.forEachIndexed { index, item ->
-                        val isCached = ProxyCacheManager.isFullyCached(item.url)
-                        list[index] = item.copy(isCached = isCached)
-                        if (item.playing) mCurrentPlayingIndex = index
-                    }
-                }
-                rvAdapter.submitList(list)
-            }
-        }
-
-        mViewModel.playlist.collectLatestOnLifecycle(this) {
-            delay(300)
-            val musicEntities = it.toMusicEntities()
-            val list = musicEntities.toMutableList()
-            withContext(Dispatchers.IO) {
-                musicEntities.forEachIndexed { index, item ->
-                    val isCached = ProxyCacheManager.isFullyCached(item.url)
-                    list[index] = item.copy(isCached = isCached)
-                    if (item.playing) mCurrentPlayingIndex = index
-                }
-            }
+        mViewModel.playlist.collectLatestOnLifecycle(this, Lifecycle.State.STARTED) { songs ->
+            val list = songs.toMusicEntities().filter { it.url.playableUrl() != null }.withCacheStatus()
             rvAdapter.submitList(list)
             rvAdapter.stateView = inflateStateView(R.raw.lottie_empty, "暂无数据")
             binding.tvTitle.text = "$title(${list.size})"
-            Log.d("load playlist all(musics by playlist): submit size -> ${list.size}")
         }
     }
 
@@ -84,7 +54,7 @@ class PlaylistActivity : BaseActivity<ActivityPlaylistBinding>({ ActivityPlaylis
                 "播放失败".toastError()
                 return@addOnItemChildClickListener
             }
-            PlayerManager.getController().play("${item.id}")
+            PlayerManager.getController().play(item.id)
         }
 
         rvAdapter.addOnItemChildClickListener(R.id.ib_more) { adapter, view, position ->
@@ -95,21 +65,13 @@ class PlaylistActivity : BaseActivity<ActivityPlaylistBinding>({ ActivityPlaylis
             }
             view.showDynamicPopup(
                 listOf("从列表移除" to {
-                    PlayerManager.getController().delete(item.toMediaItem())
-                    "已移除".toastSuccess()
+                    PlayerManager.getController().delete(item.id) { "已移除".toastSuccess() }
                 })
             )
         }
     }
 
     private fun initBar() {
-        immersionBar {
-            statusBarView(binding.statusBarView)
-            statusBarDarkFont(true)
-            navigationBarColor(R.color.white)
-            navigationBarDarkIcon(true)
-        }
-
         binding.apply {
             ibBack.setOnClickListener { backPressed() }
             ibMore.setOnClickListener {
@@ -119,8 +81,7 @@ class PlaylistActivity : BaseActivity<ActivityPlaylistBinding>({ ActivityPlaylis
                             TipsDialog(this@PlaylistActivity).show {
                                 content("是否确认清空播放列表？")
                                 positive {
-                                    PlayerManager.getController().clearPlaylist()
-                                    "已清空".toastSuccess()
+                                    PlayerManager.getController().clearPlaylist { "已清空".toastSuccess() }
                                 }
                             }
                         }

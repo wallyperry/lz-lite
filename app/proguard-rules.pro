@@ -41,17 +41,10 @@
 -keep public class * extends android.support.v7.**
 -keep public class * extends android.support.annotation.**
 
-# androidx
--keep class com.google.android.material.** {*;}
--keep class androidx.** {*;}
--keep public class * extends androidx.**
--keep interface androidx.** {*;}
+# Library consumer rules cover AndroidX and Material.
 -dontwarn com.google.android.material.**
 -dontnote com.google.android.material.**
 -dontwarn androidx.**
-
-# 保留R下面的资源
--keep class **.R$* {*;}
 
 # 保留本地native方法不被混淆
 -keepclasseswithmembernames class * {
@@ -123,9 +116,10 @@
     public static int e(...);
 }
 
-# kotlin
--keep @kotlin.Metadata class *
--keepclasseswithmembers @kotlin.Metadata class * { *; }
+# FragmentManager restores these fragments by class name.
+-keep,allowoptimization class run.perry.lz.ui.** extends androidx.fragment.app.Fragment {
+    public <init>();
+}
 
 # Please add these rules to your existing keep rules in order to suppress warnings.
 # This is generated automatically by the Android Gradle plugin.
@@ -178,10 +172,6 @@
 -keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
 -dontwarn org.codehaus.mojo.animal_sniffer.*
 -dontwarn okhttp3.internal.platform.ConscryptPlatform
-
-# ImmersionBar
--keep class com.gyf.barlibrary.* {*;}
--dontwarn com.gyf.barlibrary.**
 
 # 协程
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}

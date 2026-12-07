@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "playlist")
 data class SongEntity(
     @PrimaryKey
-    val id: Int = 0,
+    val id: String,
     val name: String?,
     val album: String?,
     val artist: String?,
@@ -15,6 +15,7 @@ data class SongEntity(
     val url: String?,
     val lrc: String?,
     val state: Int?,
-    @ColumnInfo(name = "created_at", defaultValue = "CURRENT_TIMESTAMP")
-    val createAt: Long = System.currentTimeMillis()
+    val position: Int,
+    @ColumnInfo(name = "legacy_id")
+    val legacyId: Int? = null
 )

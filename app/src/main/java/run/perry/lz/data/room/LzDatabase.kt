@@ -18,7 +18,7 @@ import run.perry.lz.data.room.entity.SongEntity
         BannerEntity::class,
         SongEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class LzDatabase : RoomDatabase() {

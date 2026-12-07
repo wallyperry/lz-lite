@@ -7,17 +7,10 @@
     android:background="@color/white"
     android:paddingHorizontal="@dimen/dp16">
 
-    <View
-        android:id="@+id/status_bar_view"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        tools:layout_height="@dimen/dp26" />
-
     <com.lihang.ShadowLayout
         android:id="@+id/sl_avatar"
         android:layout_width="@dimen/dp64"
         android:layout_height="@dimen/dp64"
-        android:layout_below="@id/status_bar_view"
         android:layout_marginTop="@dimen/dp16"
         android:layout_marginBottom="@dimen/dp8"
         app:hl_cornerRadius="@dimen/dp64"

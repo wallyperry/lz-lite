@@ -10,15 +10,10 @@
     tools:background="@drawable/shape_jukebox_bg_default">
 
     <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/player_controls"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
-
-        <View
-            android:id="@+id/status_bar_view"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            tools:layout_height="@dimen/dp26" />
 
         <!--Title-->
         <androidx.appcompat.widget.LinearLayoutCompat
@@ -249,13 +244,6 @@
             </androidx.appcompat.widget.LinearLayoutCompat>
 
         </androidx.appcompat.widget.LinearLayoutCompat>
-
-        <View
-            android:id="@+id/navigation_bar_view"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_alignParentBottom="true"
-            tools:layout_height="@dimen/dp26" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 

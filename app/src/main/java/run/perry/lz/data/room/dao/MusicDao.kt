@@ -10,13 +10,13 @@ import run.perry.lz.data.room.entity.MusicEntity
 @Dao
 interface MusicDao {
 
-    @Query("SELECT * FROM music")
+    @Query("SELECT * FROM music ORDER BY position")
     suspend fun getAllMusic(): List<MusicEntity>
 
-    @Query("SELECT * FROM music WHERE album=:album")
+    @Query("SELECT * FROM music WHERE album=:album ORDER BY position")
     suspend fun getMusicListByAlbum(album: String): List<MusicEntity>
 
-    @Query("SELECT * FROM music WHERE album=:album")
+    @Query("SELECT * FROM music WHERE album=:album ORDER BY position")
     fun getMusicsByAlbum(album: String): Flow<List<MusicEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -28,6 +28,7 @@ interface MusicDao {
         WHERE name LIKE '%' || :keyword || '%' 
            OR album LIKE '%' || :keyword || '%' 
            OR artist LIKE '%' || :keyword || '%'
+        ORDER BY position
     """
     )
     fun searchMusic(keyword: String): Flow<List<MusicEntity>>

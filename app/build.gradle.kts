@@ -1,4 +1,5 @@
 import com.android.build.gradle.internal.api.ApkVariantOutputImpl
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -11,12 +12,13 @@ plugins {
 
 android {
     namespace = "run.perry.lz"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = namespace
         minSdk = 24
-        targetSdk = compileSdk
+        targetSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 5
         versionName = "1.0.4"
 
@@ -87,7 +89,17 @@ android {
 
 }
 
+kotlin {
+    jvmToolchain(21)
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_21)
+    }
+}
+
 dependencies {
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
+
     implementation(libs.androidx.core)
     implementation(libs.androidx.activity)
     implementation(libs.androidx.fragment)
@@ -114,8 +126,6 @@ dependencies {
     implementation(libs.coil)
     implementation(libs.lottie)
     implementation(libs.updateapp)
-    implementation(libs.immersionbar)
-    implementation(libs.immersionbar.ktx)
 
     implementation(libs.github.shadowlayout)
     implementation(libs.github.autosize)

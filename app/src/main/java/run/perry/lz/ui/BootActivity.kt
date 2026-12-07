@@ -2,10 +2,6 @@ package run.perry.lz.ui
 
 import android.content.Intent
 import androidx.lifecycle.Lifecycle
-import com.gyf.immersionbar.ktx.immersionBar
-import com.gyf.immersionbar.ktx.navigationBarHeight
-import com.gyf.immersionbar.ktx.navigationBarWidth
-import com.gyf.immersionbar.ktx.statusBarHeight
 import kotlinx.coroutines.flow.map
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import run.perry.lz.BuildConfig
@@ -29,7 +25,6 @@ class BootActivity : BaseActivity<ActivityBootBinding>({ ActivityBootBinding.inf
     private val mSplashView by lazy {
         SplashView(
             this,
-            statusBarHeight,
             3,
             R.mipmap.pic_splash,
             imageClickCallback = { openInBrowser(it) },
@@ -41,7 +36,7 @@ class BootActivity : BaseActivity<ActivityBootBinding>({ ActivityBootBinding.inf
 
     override fun main() {
 
-        initBar()
+        mSplashView.show(binding.root)
 
         mViewModel.loadUiIntentFlow.collectLatestOnLifecycle(this) {
             when (it) {
@@ -55,7 +50,6 @@ class BootActivity : BaseActivity<ActivityBootBinding>({ ActivityBootBinding.inf
         mViewModel.uiStateFlow.map { it.configUiState }.collectLatestOnLifecycle(this) {
             when (it) {
                 is ConfigUiState.INIT -> {
-                    mSplashView.show()
                     mViewModel.sendUiIntent(BootIntent.GetConfig(BuildConfig.GATEWAY_ADDRESS.extractPath()))
                 }
 
@@ -69,18 +63,6 @@ class BootActivity : BaseActivity<ActivityBootBinding>({ ActivityBootBinding.inf
             }
         }
 
-    }
-
-    private fun initBar() {
-        immersionBar {
-            statusBarDarkFont(true)
-            statusBarView(binding.statusBarView)
-            transparentNavigationBar()
-        }
-        binding.navigationView.layoutParams = binding.navigationView.layoutParams.apply {
-            width = navigationBarWidth
-            height = navigationBarHeight
-        }
     }
 
     override fun backPressed() { //屏蔽返回操作

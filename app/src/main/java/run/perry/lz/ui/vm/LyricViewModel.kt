@@ -1,5 +1,12 @@
 package run.perry.lz.ui.vm
 
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import run.perry.lz.base.BaseViewModel
 import run.perry.lz.base.IUiIntent
 import run.perry.lz.domain.repository.RawRepository
@@ -8,37 +15,45 @@ import run.perry.lz.ui.state.LyricState
 import run.perry.lz.ui.state.LyricUiState
 import run.perry.lz.utils.LrcCache
 import run.perry.lz.utils.getLrc
+import run.perry.lz.utils.playableUrl
 
-class LyricViewModel(private val raw: RawRepository) :
-    BaseViewModel<LyricState, LyricIntent>() {
-    override suspend fun initUiState() = LyricState(LyricUiState.INIT)
+class LyricViewModel(private val raw: RawRepository) : BaseViewModel<LyricState, LyricIntent>() {
+    private var request: Job? = null
+
+    override suspend fun initUiState() = LyricState(LyricUiState.Empty)
 
     override suspend fun handleIntent(intent: IUiIntent) {
-        when (intent) {
-            is LyricIntent.GetLyric -> {
-                val lrcUrl = intent.item.mediaMetadata.getLrc().orEmpty()
+        if (intent !is LyricIntent.GetLyric) return
+        request?.cancelAndJoin()
+        val item = intent.item
+        if (item == null) {
+            sendUiState { copy(LyricUiState.Empty) }
+            return
+        }
 
-                if (lrcUrl.isBlank()) {
-                    sendUiState { copy(LyricUiState.ERROR(intent.item)) }
-                    return
+        sendUiState { copy(LyricUiState.Loading(item.mediaId)) }
+        request = viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                try {
+                    val url = item.mediaMetadata.getLrc().playableUrl()
+                    val response = url?.let { raw.raw(it) }
+                    val lyrics = if (response?.isSuccessful == true) {
+                        response.body()?.use { it.string() }
+                    } else {
+                        response?.errorBody()?.close()
+                        null
+                    }
+                    if (!lyrics.isNullOrBlank()) return@withContext LrcCache.saveLrcFile(item, lyrics).path
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Fall back to the lyrics saved for this track.
                 }
-
-                requestAnyWithFlow(
-                    request = { raw.raw(lrcUrl) },
-                    success = { response ->
-                        val result = response?.takeIf { it.isSuccessful }?.body()?.string()
-                        if (result.isNullOrEmpty()) {
-                            sendUiState { copy(LyricUiState.ERROR(intent.item)) }
-                        } else {
-                            val file = LrcCache.saveLrcFile(intent.item, result)
-                            sendUiState { copy(LyricUiState.SUCCESS(file.path)) }
-                        }
-                    },
-                    error = { sendUiState { copy(LyricUiState.ERROR(intent.item)) } }
-                )
-
+                LrcCache.getLrcFilePath(item)
             }
+            val state = if (path == null) LyricUiState.Unavailable(item.mediaId)
+                else LyricUiState.Ready(item.mediaId, path)
+            sendUiState { copy(state) }
         }
     }
-
 }

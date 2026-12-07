@@ -1,9 +1,9 @@
 package run.perry.lz.ui.screen
 
 import android.content.Intent
+import android.widget.FrameLayout
 import android.widget.SeekBar
-import com.gyf.immersionbar.ktx.immersionBar
-import com.gyf.immersionbar.ktx.navigationBarHeight
+import androidx.core.graphics.Insets
 import run.perry.lz.R
 import run.perry.lz.base.BaseActivity
 import run.perry.lz.databinding.ActivityPlayerBinding
@@ -23,12 +23,8 @@ import run.perry.lz.utils.visible
 
 class PlayerActivity : BaseActivity<ActivityPlayerBinding>({ ActivityPlayerBinding.inflate(it) }) {
 
-    private val mPlayerFragment: PlayerFragment by lazy {
-        PlayerFragment { fragmentSwitcher.switchTo(mLyricFragment) }
-    }
-    private val mLyricFragment: LyricFragment by lazy {
-        LyricFragment { fragmentSwitcher.switchTo(mPlayerFragment) }
-    }
+    override val darkSystemBarIcons = false
+    private var draggingProgress = false
 
     private lateinit var fragmentSwitcher: FragmentSwitcher
 
@@ -36,7 +32,7 @@ class PlayerActivity : BaseActivity<ActivityPlayerBinding>({ ActivityPlayerBindi
         initBar()
 
         fragmentSwitcher = FragmentSwitcher(this, R.id.player_content)
-        fragmentSwitcher.switchTo(mPlayerFragment)
+        if (!fragmentSwitcher.isCurrent(LyricFragment::class)) showPlayer()
 
         //循环模式
         binding.ibPlayMode.setOnClickListener {
@@ -66,8 +62,11 @@ class PlayerActivity : BaseActivity<ActivityPlayerBinding>({ ActivityPlayerBindi
                 if (fromUser) binding.tvTimeCurrent.text = progress.toLong().toFormattedDuration()
             }
 
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                draggingProgress = true
+            }
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                draggingProgress = false
                 PlayerManager.getController().seekTo(binding.seekbar.progress)
             }
 
@@ -92,6 +91,7 @@ class PlayerActivity : BaseActivity<ActivityPlayerBinding>({ ActivityPlayerBindi
         }
 
         PlayerManager.getController().playProgress.collectLatestOnLifecycle(this) {
+            if (draggingProgress) return@collectLatestOnLifecycle
             binding.tvTimeCurrent.text = it.toFormattedDuration()
             binding.seekbar.progress = it.toInt()
         }
@@ -115,10 +115,12 @@ class PlayerActivity : BaseActivity<ActivityPlayerBinding>({ ActivityPlayerBindi
     }
 
     private fun setPlayButton(state: Int) {
+        binding.ibPlayPause.contentDescription = getString(if (state == 1) R.string.action_play else R.string.action_pause)
         when (state) {
             0 -> {  //缓冲中
                 binding.loading.visible()
-                binding.ibPlayPause.gone()
+                binding.ibPlayPause.visible()
+                binding.ibPlayPause.setImageDrawable(null)
             }
 
             1 -> {  //暂停中
@@ -135,17 +137,11 @@ class PlayerActivity : BaseActivity<ActivityPlayerBinding>({ ActivityPlayerBindi
         }
     }
 
+    override fun applySafeInsets(content: FrameLayout, insets: Insets) {
+        binding.playerControls.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+    }
+
     private fun initBar() {
-        immersionBar {
-            statusBarView(binding.statusBarView)
-            transparentNavigationBar()
-            navigationBarAlpha(0f)
-        }
-
-        binding.navigationBarView.layoutParams = binding.navigationBarView.layoutParams.apply {
-            height = navigationBarHeight
-        }
-
         binding.ibBack.setOnClickListener { backPressed() }
         binding.ibRight.setOnClickListener {
             it.showDynamicPopup(
@@ -158,9 +154,13 @@ class PlayerActivity : BaseActivity<ActivityPlayerBinding>({ ActivityPlayerBindi
         }
     }
 
+    internal fun showLyrics() = fragmentSwitcher.switchTo(LyricFragment::class)
+
+    internal fun showPlayer() = fragmentSwitcher.switchTo(PlayerFragment::class)
+
     override fun backPressed() {
-        if (fragmentSwitcher.isCurrent(mLyricFragment)) {
-            fragmentSwitcher.switchTo(mPlayerFragment)
+        if (fragmentSwitcher.isCurrent(LyricFragment::class)) {
+            showPlayer()
             return
         }
         super.backPressed()

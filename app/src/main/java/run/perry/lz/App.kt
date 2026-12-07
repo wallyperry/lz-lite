@@ -1,18 +1,13 @@
 package run.perry.lz
 
 import android.app.Application
-import android.content.ComponentName
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
-import com.google.common.util.concurrent.MoreExecutors
 import com.hjq.toast.Toaster
 import com.umeng.commonsdk.UMConfigure
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 import run.perry.lz.data.room.DatabaseManager
 import run.perry.lz.di.appModule
-import run.perry.lz.player.MusicService
 import run.perry.lz.player.PlayerManager
 import java.util.Locale
 
@@ -45,12 +40,7 @@ class App : Application() {
         Toaster.init(this)
 
         //Player
-        val sessionToken = SessionToken(this, ComponentName(this, MusicService::class.java))
-        val mediaControllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
-        mediaControllerFuture.addListener({
-            val player = mediaControllerFuture.get()
-            PlayerManager.setPlayer(player)
-        }, MoreExecutors.directExecutor())
+        PlayerManager.connect(this)
 
         //Umeng
         UMConfigure.setLogEnabled(BuildConfig.DEBUG)

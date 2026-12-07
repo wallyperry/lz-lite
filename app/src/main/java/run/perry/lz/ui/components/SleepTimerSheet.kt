@@ -27,7 +27,7 @@ class SleepTimerSheet : BaseBottomSheet<SheetSleepTimerBinding>({ SheetSleepTime
             binding.recyclerView.gone()
             binding.tvTimer.visible()
             binding.btnPositive.text = "停止"
-            PlayerManager.getController().sleepTimer.observe(this) {
+            PlayerManager.getController().sleepTimer.observe(viewLifecycleOwner) {
                 binding.tvTimer.text = it.toFormattedDuration(isAlbum = false, isSeekBar = true)
                 if (it <= 0) dismiss()
             }

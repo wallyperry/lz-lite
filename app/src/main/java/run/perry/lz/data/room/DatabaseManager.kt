@@ -11,7 +11,8 @@ object DatabaseManager {
             context,
             LzDatabase::class.java,
             "lz.db"
-        ).build()
+        ).addMigrations(MIGRATION_1_2)
+            .build()
     }
 
     fun getDatabase(): LzDatabase {

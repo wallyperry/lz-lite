@@ -1,34 +1,29 @@
 package run.perry.lz.data.room.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 import run.perry.lz.data.room.entity.SongEntity
 
 @Dao
 interface PlaylistDao {
+    @Query("SELECT * FROM playlist ORDER BY position")
+    suspend fun queryAll(): List<SongEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insert(entity: SongEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insertAll(musicList: List<SongEntity>)
-
-    @Query("SELECT * FROM playlist ORDER BY created_at DESC")
-    fun queryAll(): List<SongEntity>
-
-    @Query("SELECT * FROM playlist ORDER BY created_at DESC")
+    @Query("SELECT * FROM playlist ORDER BY position")
     fun getPlaylist(): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM playlist WHERE id = :id")
-    fun queryById(id: Int): SongEntity?
-
-    @Delete
-    fun delete(entity: SongEntity)
+    @Insert
+    suspend fun insertAll(songs: List<SongEntity>)
 
     @Query("DELETE FROM playlist")
-    fun clear()
+    suspend fun clear()
+
+    @Transaction
+    suspend fun replaceQueue(songs: List<SongEntity>) {
+        clear()
+        insertAll(songs)
+    }
 }

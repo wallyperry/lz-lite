@@ -1,7 +1,7 @@
 [versions]
-agp = "8.12.0-alpha06"
-kotlin = "2.2.0"
-ksp = "2.2.0-2.0.2"
+agp = "9.5.3"
+kotlin = "2.2.10"
+ksp = "2.3.6"
 coreKtx = "1.16.0"
 activity = "1.10.1"
 fragment = "1.8.8"
@@ -10,6 +10,8 @@ viewmodelKtx = "2.9.1"
 swiperefresh = "1.1.0"
 material = "1.12.0"
 room = "2.7.2"
+androidxTestRunner = "1.7.0"
+androidxTestJunit = "1.3.0"
 debugDb = "1.0.7"
 coroutines = "1.10.2"
 okhttp = "5.0.0-alpha.16"
@@ -18,7 +20,6 @@ koin = "4.1.0"
 coil = "2.7.0"
 lottie = "6.6.7"
 updateapp = "4.3.6"
-immersionbar = "3.2.2"
 shadowlayout = "3.4.1"
 autosize = "v1.2.1"
 toaster = "12.8"
@@ -32,6 +33,8 @@ umcommon = "9.8.5"
 umasms = "1.8.7.2"
 
 [libraries]
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
+androidx-test-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestJunit" }
 androidx-core = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
 androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
@@ -59,8 +62,6 @@ coil = { group = "io.coil-kt", name = "coil", version.ref = "coil" }
 
 lottie = { group = "com.airbnb.android", name = "lottie", version.ref = "lottie" }
 updateapp = { group = "io.github.azhon", name = "appupdate", version.ref = "updateapp" }
-immersionbar = { group = "com.geyifeng.immersionbar", name = "immersionbar", version.ref = "immersionbar" }
-immersionbar-ktx = { group = "com.geyifeng.immersionbar", name = "immersionbar-ktx", version.ref = "immersionbar" }
 
 github-shadowlayout = { group = "com.github.lihangleo2", name = "ShadowLayout", version.ref = "shadowlayout" }
 github-autosize = { group = "com.github.JessYanCoding", name = "AndroidAutoSize", version.ref = "autosize" }

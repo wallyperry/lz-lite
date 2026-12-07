@@ -14,7 +14,6 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView.ScaleType
-import android.widget.RelativeLayout
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.graphics.toColorInt
@@ -52,6 +51,7 @@ class SplashView @JvmOverloads constructor(
     private val DELAY_TIME: Int = 1000
     private var IMG_PATH = ENV.APP.SPLASH_CACHE_PATH
     private var actUrl: String? = null
+    private var dismissed = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val timerRunnable: Runnable = object : Runnable {
@@ -68,7 +68,6 @@ class SplashView @JvmOverloads constructor(
 
     constructor(
         activity: Activity,
-        statusBarHeight: Int,
         durationTime: Int,
         defaultBitmapRes: Int,
         imageClickCallback: (String?) -> Unit,
@@ -105,7 +104,8 @@ class SplashView @JvmOverloads constructor(
                     SKIP_BUTTON_MARGIN_IN_DIP.toFloat(),
                     activity.resources.displayMetrics
                 ).toInt()
-                setMargins(0, skipButtonMargin + statusBarHeight, skipButtonMargin, 0)
+                topMargin = skipButtonMargin
+                marginEnd = skipButtonMargin
             }
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -123,33 +123,24 @@ class SplashView @JvmOverloads constructor(
     }
 
     private fun dismissSplashView(initiativeDismiss: Boolean) {
-        dismissCallback.invoke(initiativeDismiss)
+        if (dismissed) return
+        dismissed = true
         handler.removeCallbacks(timerRunnable)
+        dismissCallback.invoke(initiativeDismiss)
     }
 
-    fun show() {
-        val contentView: ViewGroup? =
-            (activity as Activity).window.decorView.findViewById(android.R.id.content)
-        if (contentView?.childCount == 0) throw IllegalStateException("You should call show() after setContentView() in Activity instance")
-        val param = RelativeLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT
-        )
-
+    fun show(parent: ViewGroup) {
+        if (this.parent != null) return
         splashImageView?.setOnClickListener { imageClickCallback.invoke(actUrl) }
-        durationTime.run { this@SplashView.setDuration(this) }
-
-        var bitmapToShow: Bitmap? = null
-        if (isExistsLocalSplashData()) {
-            bitmapToShow = BitmapFactory.decodeFile(IMG_PATH)
+        setDuration(durationTime)
+        val cached = if (isExistsLocalSplashData()) {
             actUrl = AppStore.splashActUrl
+            BitmapFactory.decodeFile(IMG_PATH)
         } else {
-            bitmapToShow = BitmapFactory.decodeResource(activity.resources, defaultBitmapRes)
+            null
         }
-
-        if (bitmapToShow == null) return
-
-        splashImageView?.setImageBitmap(bitmapToShow)
-        contentView?.addView(this@SplashView, param)
+        splashImageView?.setImageBitmap(cached ?: BitmapFactory.decodeResource(resources, defaultBitmapRes))
+        parent.addView(this, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
     fun updateData(imgUrl: String?, actUrl: String?) {
@@ -161,7 +152,14 @@ class SplashView @JvmOverloads constructor(
     }
 
     fun startCountDown() {
-        this@SplashView.handler.postDelayed(timerRunnable, DELAY_TIME.toLong())
+        if (dismissed) return
+        handler.removeCallbacks(timerRunnable)
+        handler.postDelayed(timerRunnable, DELAY_TIME.toLong())
+    }
+
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacks(timerRunnable)
+        super.onDetachedFromWindow()
     }
 
     private fun downloadImage(url: String) {

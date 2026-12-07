@@ -28,7 +28,7 @@ val dbModule = module {
     //    ).build()
     //}
 
-    single { DatabaseManager.getDatabase().albumDao() }
+    single { DatabaseManager.getDatabase() }
     single { DatabaseManager.getDatabase().musicDao() }
     single { DatabaseManager.getDatabase().bannerDao() }
     single { DatabaseManager.getDatabase().playlistDao() }
@@ -37,7 +37,7 @@ val dbModule = module {
 val vmModule = module {
     viewModel { BootViewModel(get(), get()) }
     viewModel { MainViewModel(get(), get()) }
-    viewModel { AlbumViewModel(get(), get(), get(), get()) }
+    viewModel { AlbumViewModel(get(), get()) }
     viewModel { MusicViewModel(get()) }
     viewModel { LyricViewModel(get()) }
     viewModel { PlaylistViewModel(get()) }

@@ -23,4 +23,6 @@
     <string name="nav_about">关于</string>
     <string name="more">更多</string>
     <string name="share_app">分享APP</string>
+    <string name="action_play">播放</string>
+    <string name="action_pause">暂停</string>
 </resources>

@@ -11,8 +11,6 @@ import androidx.core.view.GravityCompat
 import androidx.lifecycle.lifecycleScope
 import coil.load
 import com.google.gson.Gson
-import com.gyf.immersionbar.ktx.immersionBar
-import com.gyf.immersionbar.ktx.statusBarHeight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.buffer
@@ -110,10 +108,12 @@ class MainActivity : BaseActivity<ActivityMainBinding>({ ActivityMainBinding.inf
 
     private fun setPlayButton(state: Int) {
         binding.rlPlayBar.run {
+            ibPlayPause.contentDescription = getString(if (state == 1) R.string.action_play else R.string.action_pause)
             when (state) {
                 0 -> {  //缓冲中
                     loading.visible()
-                    ibPlayPause.gone()
+                    ibPlayPause.visible()
+                    ibPlayPause.setImageDrawable(null)
                 }
 
                 1 -> {  //暂停中
@@ -132,14 +132,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>({ ActivityMainBinding.inf
     }
 
     private fun initBar() {
-        immersionBar {
-            supportActionBar(true)
-            statusBarDarkFont(true)
-            navigationBarColor(R.color.white)
-            navigationBarDarkIcon(true)
-            statusBarView(binding.statusBarView)
-        }
-
         setSupportActionBar(binding.toolbar)
         val toggle = ActionBarDrawerToggle(
             this, binding.drawerLayout, binding.toolbar,
@@ -179,10 +171,6 @@ class MainActivity : BaseActivity<ActivityMainBinding>({ ActivityMainBinding.inf
         fragmentSwitcher.switchTo(AlbumFragment::class)
 
         NavHeaderMainBinding.bind(binding.navView.getHeaderView(0)).apply {
-            statusBarView.layoutParams = statusBarView.layoutParams.apply {
-                height = statusBarHeight
-            }
-
             ivAvatar.load(AppStore.drawerImg) {
                 error(R.mipmap.ic_launcher)
                 placeholder(R.mipmap.ic_launcher)

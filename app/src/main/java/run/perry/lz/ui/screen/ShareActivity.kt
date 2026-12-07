@@ -1,7 +1,6 @@
 package run.perry.lz.ui.screen
 
 import coil.load
-import com.gyf.immersionbar.ktx.immersionBar
 import run.perry.lz.R
 import run.perry.lz.base.BaseActivity
 import run.perry.lz.data.AppStore
@@ -19,12 +18,6 @@ class ShareActivity : BaseActivity<ActivityShareBinding>({ ActivityShareBinding.
     }
 
     private fun initBar() {
-        immersionBar {
-            statusBarView(binding.statusBarView)
-            statusBarDarkFont(true)
-            navigationBarColor(R.color.white)
-            navigationBarDarkIcon(true)
-        }
         binding.ibBack.setOnClickListener { backPressed() }
     }
 }

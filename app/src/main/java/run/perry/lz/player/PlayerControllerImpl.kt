@@ -1,35 +1,48 @@
 package run.perry.lz.player
 
 import android.os.CountDownTimer
+import androidx.annotation.OptIn
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import run.perry.lz.data.AppStore
 import run.perry.lz.data.room.DatabaseManager
+import run.perry.lz.utils.Log
+import run.perry.lz.utils.getLrc
+import run.perry.lz.utils.getState
 import run.perry.lz.utils.toMediaItem
 import run.perry.lz.utils.toSongEntity
 import run.perry.lz.utils.toastError
 import java.util.concurrent.TimeUnit
 
-class PlayerControllerImpl(
-    private val player: Player
-) : PlayerController, CoroutineScope by MainScope() {
+@OptIn(UnstableApi::class)
+class PlayerControllerImpl : PlayerController {
 
-    private val store by lazy { AppStore }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val queueMutex = Mutex()
     private val dao by lazy { DatabaseManager.getDatabase().playlistDao() }
+    private var player: Player? = null
+    private var queueRestored = false
+    private var playOnConnection = false
+    private var progressJob: Job? = null
+    private var timer: CountDownTimer? = null
+    private val failedTracks = mutableSetOf<String>()
 
     private val _playlist = MutableLiveData(emptyList<MediaItem>())
     override val playlist: LiveData<List<MediaItem>> = _playlist
@@ -38,421 +51,321 @@ class PlayerControllerImpl(
     override val currentSong: LiveData<MediaItem?> = _currentSong
 
     private val _playState = MutableStateFlow<PlayState>(PlayState.Idle)
-    override val playState: StateFlow<PlayState> = _playState
+    override val playState = _playState.asStateFlow()
 
-    private val _songDuration = MutableStateFlow<Long>(0)
-    override val songDuration: StateFlow<Long> = _songDuration
+    private val _songDuration = MutableStateFlow(0L)
+    override val songDuration = _songDuration.asStateFlow()
 
-    private val _playProgress = MutableStateFlow<Long>(0)
-    override val playProgress: StateFlow<Long> = _playProgress
-
-    private val _bufferingPercent = MutableStateFlow(0)
-    override val bufferingPercent: StateFlow<Int> = _bufferingPercent
+    private val _playProgress = MutableStateFlow(0L)
+    override val playProgress = _playProgress.asStateFlow()
 
     private val _bufferedPosition = MutableStateFlow(0L)
-    override val bufferedPosition: StateFlow<Long> = _bufferedPosition
+    override val bufferedPosition = _bufferedPosition.asStateFlow()
 
-    private val _playMode = MutableStateFlow(PlayMode.valueOf(store.playMode))
-    override val playMode: StateFlow<PlayMode> = _playMode
-    private var audioSessionId = 0
+    private val _playMode = MutableStateFlow(PlayMode.valueOf(AppStore.playMode))
+    override val playMode = _playMode.asStateFlow()
 
-    private var mSleepTimer: CountDownTimer? = null
-
-    private val _sleepTimer = MutableLiveData<Long>(0)
+    private val _sleepTimer = MutableLiveData(0L)
     override val sleepTimer: LiveData<Long> = _sleepTimer
 
-    init {
-        player.playWhenReady = false
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                super.onPlaybackStateChanged(playbackState)
-                when (playbackState) {
-                    Player.STATE_IDLE -> {
-                        _playState.value = PlayState.Idle
-                        _songDuration.value = 0
-                        _playProgress.value = 0
-                        _bufferingPercent.value = 0
-                        _bufferedPosition.value = 0
-                    }
-
-                    Player.STATE_BUFFERING -> {
-                        _playState.value = PlayState.Preparing
-                    }
-
-                    Player.STATE_READY -> {
-                        player.play()
-                        _playState.value = PlayState.Playing
-                        player.duration.also { if (it != C.TIME_UNSET) _songDuration.value = it }
-                    }
-
-                    Player.STATE_ENDED -> {
-                        _playState.value = PlayState.Idle
-
-                    }
-                }
-            }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                super.onIsPlayingChanged(isPlaying)
-                if (player.playbackState == Player.STATE_READY) {
-                    _playState.value = if (isPlaying) PlayState.Playing else PlayState.Pause
-                }
-            }
-
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                super.onMediaItemTransition(mediaItem, reason)
-                mediaItem ?: return
-                val playlist = _playlist.value ?: return
-                _currentSong.value = playlist.find { it.mediaId == mediaItem.mediaId }
-                _songDuration.value = mediaItem.mediaMetadata.durationMs ?: 0
-            }
-
-            @androidx.annotation.OptIn(UnstableApi::class)
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                super.onAudioSessionIdChanged(audioSessionId)
-                this@PlayerControllerImpl.audioSessionId = audioSessionId
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                super.onPlayerError(error)
-                "播放失败".toastError()
-                next()
-            }
-
-            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                super.onTimelineChanged(timeline, reason)
-                if (reason == Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) {
-                    val window = Timeline.Window()
-                    timeline.getWindow(0, window)
-                    window.durationMs.also { if (it != C.TIME_UNSET) _songDuration.value = it }
-                }
-            }
-
-            override fun onEvents(player: Player, events: Player.Events) {
-                super.onEvents(player, events)
-                if (events.contains(Player.EVENT_TIMELINE_CHANGED)) {
-                    player.duration.also { if (it != C.TIME_UNSET) _songDuration.value = it }
-                }
-            }
-        })
-
-        setPlayMode(PlayMode.valueOf(store.playMode))
-
-        launch(Dispatchers.Main.immediate) {
-            val playlist: List<MediaItem> = withContext(Dispatchers.IO) {
-                dao.queryAll().map { it.toMediaItem() }
-            }
-            if (playlist.isNotEmpty()) {
-                _playlist.value = playlist
-                player.setMediaItems(playlist)
-                val currentSongId = store.currentSongId
-                if (currentSongId.isNotEmpty()) {
-                    val currentSongIndex = playlist.indexOfFirst {
-                        it.mediaId == currentSongId
-                    }.coerceAtLeast(0)
-                    _currentSong.value = playlist[currentSongIndex]
-                    player.seekTo(currentSongIndex, 0)
-                }
-            }
-
-            _currentSong.observeForever {
-                store.currentSongId = it?.mediaId.orEmpty()
-            }
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            syncPlayer(player)
         }
 
-        launch {
-            while (true) {
-                if (player.isPlaying) {
-                    _playProgress.value = player.currentPosition
-                    _bufferingPercent.value = player.bufferedPercentage
-                    _bufferedPosition.value = player.bufferedPosition
-                    player.bufferedPosition
-                    player.duration.also { if (it != C.TIME_UNSET) _songDuration.value = it }
-                }
-                delay(1000)
-            }
-        }
-    }
-
-    override fun add(song: MediaItem) {
-        launch(Dispatchers.Main.immediate) {
-            val newPlaylist = _playlist.value?.toMutableList() ?: mutableListOf()
-            val isEmptyPlaylist = newPlaylist.isEmpty()
-            val index = newPlaylist.indexOfFirst { it.mediaId == song.mediaId }
-            if (index >= 0) {
-                newPlaylist[index] = song
-                player.replaceMediaItem(index, song)
-            } else {
-                newPlaylist.add(song)
-                player.addMediaItem(song)
-            }
-            withContext(Dispatchers.IO) {
-                dao.clear()
-                newPlaylist.reversed().map { dao.insert(it.toSongEntity()) }
-            }
-            _playlist.value = newPlaylist
-            if (isEmptyPlaylist) _currentSong.value = newPlaylist[0]
-        }
-    }
-
-    override fun addAndPlay(song: MediaItem) {
-        launch(Dispatchers.Main.immediate) {
-            val newPlaylist = _playlist.value?.toMutableList() ?: mutableListOf()
-            val index = newPlaylist.indexOfFirst { it.mediaId == song.mediaId }
-            if (index >= 0) {
-                newPlaylist[index] = song
-                player.replaceMediaItem(index, song)
-            } else {
-                newPlaylist.add(song)
-                player.addMediaItem(song)
-            }
-            withContext(Dispatchers.IO) {
-                dao.clear()
-                newPlaylist.reversed().map { dao.insert(it.toSongEntity()) }
-            }
-            _playlist.value = newPlaylist
-            when {
-                _currentSong.value?.mediaId != song.mediaId -> play(song.mediaId)
-                _playState.value != PlayState.Playing -> play(song.mediaId)
-            }
-        }
-    }
-
-    //override fun addAll(songList: List<MediaItem>) {
-    //    launch(Dispatchers.Main.immediate) {
-    //        val newPlaylist = _playlist.value?.toMutableList() ?: mutableListOf()
-    //        val isEmptyPlaylist = newPlaylist.isEmpty()
-    //        songList.map { song ->
-    //            val index = newPlaylist.indexOfFirst { it.mediaId == song.mediaId }
-    //            if (index >= 0) {
-    //                newPlaylist[index] = song
-    //                player.replaceMediaItem(index, song)
-    //            } else {
-    //                newPlaylist.add(song)
-    //                player.addMediaItem(song)
-    //            }
-    //        }
-    //        withContext(Dispatchers.IO) {
-    //            dao.clear()
-    //            newPlaylist.reversed().map { dao.insert(it.toSongEntity()) }
-    //        }
-    //        _playlist.value = newPlaylist
-    //        if (isEmptyPlaylist) _currentSong.value = newPlaylist[0]
-    //    }
-    //}
-
-    override fun addAll(songList: List<MediaItem>) {
-        launch {
-            val existingPlaylist = _playlist.value?.toMutableList() ?: mutableListOf()
-            val existingMediaIds = existingPlaylist.map { it.mediaId }.toSet()
-            val newMediaItems = mutableListOf<MediaItem>()
-
-            // 构建新的播放列表 & 去重合并逻辑（全部在后台做）
-            val finalPlaylist = existingPlaylist.toMutableList()
-            songList.forEach { song ->
-                if (existingMediaIds.contains(song.mediaId)) {
-                    val index = finalPlaylist.indexOfFirst { it.mediaId == song.mediaId }
-                    if (index >= 0) finalPlaylist[index] = song
+        override fun onPlayerError(error: PlaybackException) {
+            val active = player ?: return
+            val failedId = active.currentMediaItem?.mediaId ?: return
+            failedTracks.add(failedId)
+            Log.w("Unable to play track $failedId", error)
+            scope.launch(Dispatchers.Main) {
+                if (player !== active || active.playerError !== error) return@launch
+                val next = active.nextMediaItemIndex
+                if (active.playWhenReady && next != C.INDEX_UNSET &&
+                    active.getMediaItemAt(next).mediaId !in failedTracks
+                ) {
+                    active.seekToDefaultPosition(next)
+                    active.prepare()
                 } else {
-                    finalPlaylist.add(song)
-                    newMediaItems.add(song)
-                }
-            }
-
-            // 数据库操作移到 IO 线程
-            withContext(Dispatchers.IO) {
-                dao.clear()
-                dao.insertAll(finalPlaylist.reversed().map { it.toSongEntity() }) // 批量插入（需你实现）
-            }
-
-            withContext(Dispatchers.Main) {
-                // 播放器更新：仅添加新的项（或也可以 replace 全部）
-                newMediaItems.forEach { player.addMediaItem(it) }
-                _playlist.value = finalPlaylist
-                if (existingPlaylist.isEmpty() && finalPlaylist.isNotEmpty()) {
-                    _currentSong.value = finalPlaylist[0]
+                    active.pause()
+                    "播放失败".toastError()
                 }
             }
         }
     }
 
-
-    override fun replaceAll(songList: List<MediaItem>, song: MediaItem) {
-        launch(Dispatchers.Main.immediate) {
-            withContext(Dispatchers.IO) {
-                dao.clear()
-                songList.reversed().forEach { dao.insert(it.toSongEntity()) }
-            }
-
-            val currentList = _playlist.value.orEmpty()
-            val isSameList = currentList.map { it.mediaId } == songList.map { it.mediaId }
-            val currentId = player.currentMediaItem?.mediaId
-
-            if (!isSameList) {
-                val indexToPlay = songList.indexOfFirst { it.mediaId == song.mediaId }.coerceAtLeast(0)
-                player.setMediaItems(songList, indexToPlay, C.TIME_UNSET)
-                player.prepare()
-            } else if (currentId != song.mediaId) {
-                // 仅跳曲，不重建 MediaSource
-                val indexToPlay = songList.indexOfFirst { it.mediaId == song.mediaId }.coerceAtLeast(0)
-                player.seekTo(indexToPlay, C.TIME_UNSET)
-            }
-
-            _playlist.value = songList
-            _currentSong.value = song
-            if (_playState.value != PlayState.Playing) play(song.mediaId)
-        }
-    }
-
-
-    override fun play(mediaId: String) {
-        if (_currentSong.value?.mediaId == mediaId && _playState.value == PlayState.Playing) {
-            return
-        }
-        val playlist = _playlist.value
-        if (playlist.isNullOrEmpty()) {
-            return
-        }
-        val index = playlist.indexOfFirst { it.mediaId == mediaId }
-        if (index < 0) {
-            return
+    internal suspend fun attach(connected: Player) = queueMutex.withLock {
+        restoreQueue()
+        player = connected
+        val items = _playlist.value.orEmpty()
+        val hasSameQueue = connected.mediaItemCount == items.size &&
+            items.indices.all { connected.getMediaItemAt(it).mediaId == items[it].mediaId }
+        if (!hasSameQueue && items.isNotEmpty()) {
+            val index = items.indexOfFirst { it.mediaId == _currentSong.value?.mediaId }.coerceAtLeast(0)
+            connected.setMediaItems(items, index, C.TIME_UNSET)
+        } else if (!hasSameQueue) {
+            connected.clearMediaItems()
         }
 
-        stop()
-        player.seekTo(index, 0)
-        player.prepare()
-
-        _currentSong.value = playlist[index]
-        _songDuration.value = 0
-        _playProgress.value = 0
-        _bufferingPercent.value = 0
-        _bufferedPosition.value = 0
-    }
-
-    override fun delete(song: MediaItem) {
-        launch(Dispatchers.Main.immediate) {
-            val playlist = _playlist.value?.toMutableList() ?: mutableListOf()
-            val index = playlist.indexOfFirst { it.mediaId == song.mediaId }
-            if (index < 0) return@launch
-            if (playlist.size == 1) {
-                clearPlaylist()
-            } else {
-                playlist.removeAt(index)
-                _playlist.value = playlist
-                withContext(Dispatchers.IO) {
-                    dao.delete(song.toSongEntity())
-                }
-                player.removeMediaItem(index)
-            }
+        applyPlayMode(connected)
+        connected.addListener(listener)
+        if (playOnConnection) {
+            playOnConnection = false
+            _currentSong.value?.let { playItem(it.mediaId) }
         }
+        syncPlayer(connected)
     }
 
-    override fun clearPlaylist() {
-        launch(Dispatchers.Main.immediate) {
-            withContext(Dispatchers.IO) {
-                dao.clear()
-            }
-            stop()
-            player.clearMediaItems()
-            _playlist.value = emptyList()
-            _currentSong.value = null
-        }
-    }
-
-    override fun playPause() {
-        if (player.mediaItemCount == 0) return
-        when (player.playbackState) {
-            Player.STATE_IDLE -> {
-                player.prepare()
-            }
-
-            Player.STATE_BUFFERING -> {
-                stop()
-            }
-
-            Player.STATE_READY -> {
-                if (player.isPlaying) {
-                    player.pause()
-                    _playState.value = PlayState.Pause
-                } else {
-                    player.play()
-                    _playState.value = PlayState.Playing
-                }
-            }
-
-            Player.STATE_ENDED -> {
-                player.seekToNextMediaItem()
-                player.prepare()
-            }
-        }
-    }
-
-    override fun next() {
-        if (player.mediaItemCount == 0) return
-        player.seekToNextMediaItem()
-        player.prepare()
-        _songDuration.value = 0
-        _playProgress.value = 0
-        _bufferingPercent.value = 0
-        _bufferedPosition.value = 0
-    }
-
-    override fun prev() {
-        if (player.mediaItemCount == 0) return
-        player.seekToPreviousMediaItem()
-        player.prepare()
-        _songDuration.value = 0
-        _playProgress.value = 0
-        _bufferingPercent.value = 0
-        _bufferedPosition.value = 0
-    }
-
-    override fun seekTo(msec: Int) {
-        if (player.playbackState == Player.STATE_READY) {
-            player.seekTo(msec.toLong())
-        }
-    }
-
-    override fun getAudioSessionId(): Int {
-        return audioSessionId
-    }
-
-    override fun setPlayMode(mode: PlayMode) {
-        store.playMode = mode.value
-        _playMode.value = mode
-        when (mode) {
-            PlayMode.Loop -> {
-                player.repeatMode = Player.REPEAT_MODE_ALL
-                player.shuffleModeEnabled = false
-            }
-
-            PlayMode.Shuffle -> {
-                player.repeatMode = Player.REPEAT_MODE_ALL
-                player.shuffleModeEnabled = true
-            }
-
-            PlayMode.Single -> {
-                player.repeatMode = Player.REPEAT_MODE_ONE
-                player.shuffleModeEnabled = false
-            }
-        }
-    }
-
-    override fun stop() {
-        player.stop()
+    internal fun detach(connected: Player) {
+        if (player !== connected) return
+        connected.removeListener(listener)
+        player = null
+        cancelProgressUpdates()
         _playState.value = PlayState.Idle
     }
 
-    override fun isPlaying(songId: String?): Boolean {
-        return _currentSong.value?.mediaId == songId
+    private suspend fun restoreQueue() {
+        if (queueRestored) return
+        val rows = dao.queryAll()
+        val items = rows.mapNotNull { it.toMediaItem() }
+        val remembered = AppStore.currentSongId
+        val selectedId = rows.firstOrNull { it.id == remembered || it.legacyId?.toString() == remembered }?.id
+        _playlist.value = items
+        queueRestored = true
+        select(items.firstOrNull { it.mediaId == selectedId } ?: items.firstOrNull())
     }
+
+    private fun command(action: suspend () -> Unit) {
+        scope.launch {
+            queueMutex.withLock {
+                try {
+                    restoreQueue()
+                    action()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w("Playback command failed", error)
+                    "播放操作失败，请重试".toastError()
+                }
+            }
+        }
+    }
+
+    private suspend fun saveQueue(items: List<MediaItem>) {
+        dao.replaceQueue(items.mapIndexed { index, item -> item.toSongEntity(index) })
+        _playlist.value = items
+    }
+
+    override fun add(song: MediaItem, onComplete: () -> Unit) = addAll(listOf(song), onComplete)
+
+    override fun addAndPlay(song: MediaItem, onComplete: () -> Unit) = command {
+        append(listOf(song))
+        playItem(song.mediaId)
+        onComplete()
+    }
+
+    override fun addAll(songList: List<MediaItem>, onComplete: () -> Unit) = command {
+        if (songList.isEmpty()) return@command
+        append(songList)
+        onComplete()
+    }
+
+    private suspend fun append(songs: List<MediaItem>) {
+        val previous = _playlist.value.orEmpty()
+        val updated = previous.associateByTo(LinkedHashMap(), MediaItem::mediaId)
+        songs.forEach { updated[it.mediaId] = it }
+        val items = updated.values.toList()
+        saveQueue(items)
+        player?.let { active ->
+            previous.indices.forEach { index ->
+                if (!sameTrack(previous[index], items[index])) {
+                    active.replaceMediaItem(index, items[index])
+                }
+            }
+            if (items.size > previous.size) active.addMediaItems(items.drop(previous.size))
+            syncPlayer(active)
+        } ?: select(items.firstOrNull { it.mediaId == _currentSong.value?.mediaId } ?: items.firstOrNull())
+    }
+
+    override fun replaceAll(songList: List<MediaItem>, song: MediaItem, onComplete: () -> Unit) = command {
+        val items = songList.distinctBy(MediaItem::mediaId)
+        val index = items.indexOfFirst { it.mediaId == song.mediaId }
+        if (index < 0) return@command
+        val previous = _playlist.value.orEmpty()
+        saveQueue(items)
+        player?.let { active ->
+            if (previous.map(MediaItem::mediaId) == items.map(MediaItem::mediaId)) {
+                previous.indices.forEach { i ->
+                    if (!sameTrack(previous[i], items[i])) active.replaceMediaItem(i, items[i])
+                }
+            } else {
+                val position =
+                    if (active.currentMediaItem?.mediaId == song.mediaId) active.currentPosition else C.TIME_UNSET
+                active.setMediaItems(items, index, position)
+            }
+        }
+        playItem(song.mediaId)
+        onComplete()
+    }
+
+    override fun delete(mediaId: String, onComplete: () -> Unit) = command {
+        val previous = _playlist.value.orEmpty()
+        val index = previous.indexOfFirst { it.mediaId == mediaId }
+        if (index < 0) return@command
+        val items = previous.toMutableList().apply { removeAt(index) }
+        saveQueue(items)
+        if (items.isEmpty()) playOnConnection = false
+        player?.let { active ->
+            if (items.isEmpty()) active.pause()
+            active.removeMediaItem(index)
+            syncPlayer(active)
+        } ?: select(items.firstOrNull { it.mediaId == _currentSong.value?.mediaId }
+            ?: items.getOrNull(index.coerceAtMost(items.lastIndex)))
+        onComplete()
+    }
+
+    override fun clearPlaylist(onComplete: () -> Unit) = command {
+        saveQueue(emptyList())
+        playOnConnection = false
+        player?.let { active ->
+            active.pause()
+            active.stop()
+            active.clearMediaItems()
+        }
+        select(null)
+        _playState.value = PlayState.Idle
+        onComplete()
+    }
+
+    override fun play(mediaId: String) = command { playItem(mediaId) }
+
+    private fun playItem(mediaId: String) {
+        val items = _playlist.value.orEmpty()
+        val index = items.indexOfFirst { it.mediaId == mediaId }
+        if (index < 0) return
+        val active = player
+        if (active == null) {
+            select(items[index])
+            playOnConnection = true
+            _playState.value = PlayState.Preparing
+            return
+        }
+
+        failedTracks.clear()
+        if (active.currentMediaItemIndex != index || active.playbackState == Player.STATE_ENDED) {
+            active.seekToDefaultPosition(index)
+        }
+        active.play()
+        if (active.playbackState == Player.STATE_IDLE) active.prepare()
+        syncPlayer(active)
+    }
+
+    override fun playPause() = command {
+        val song = _currentSong.value ?: return@command
+        val active = player
+        val canPause = active?.playWhenReady == true &&
+            active.playbackState != Player.STATE_IDLE && active.playbackState != Player.STATE_ENDED
+        if (playOnConnection || canPause) {
+            playOnConnection = false
+            if (active == null) _playState.value = PlayState.Idle else active.pause()
+        } else {
+            playItem(song.mediaId)
+        }
+    }
+
+    override fun next() = skip(next = true)
+
+    override fun prev() = skip(next = false)
+
+    private fun skip(next: Boolean) = command {
+        val active = player ?: return@command
+        failedTracks.clear()
+        if (next) active.seekToNextMediaItem() else active.seekToPreviousMediaItem()
+        if (active.playWhenReady && active.playbackState == Player.STATE_IDLE) active.prepare()
+    }
+
+    override fun seekTo(msec: Int) = command {
+        val active = player ?: return@command
+        if (active.isCurrentMediaItemSeekable) active.seekTo(msec.toLong())
+    }
+
+    override fun setPlayMode(mode: PlayMode) {
+        AppStore.playMode = mode.value
+        _playMode.value = mode
+        player?.let(::applyPlayMode)
+    }
+
+    private fun applyPlayMode(active: Player) {
+        active.repeatMode = if (_playMode.value == PlayMode.Single) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_ALL
+        active.shuffleModeEnabled = _playMode.value == PlayMode.Shuffle
+    }
+
+    override fun stop() = command {
+        playOnConnection = false
+        _playState.value = PlayState.Idle
+        player?.let { active ->
+            active.pause()
+            active.stop()
+        }
+    }
+
+    private fun syncPlayer(active: Player) {
+        if (active !== player) return
+        val items = _playlist.value.orEmpty()
+        val currentId = active.currentMediaItem?.mediaId
+        select(items.firstOrNull { it.mediaId == currentId })
+        _playState.value = when {
+            active.isPlaying -> PlayState.Playing
+            active.playbackState == Player.STATE_BUFFERING && active.playWhenReady -> PlayState.Preparing
+            active.playbackState == Player.STATE_READY || active.playbackState == Player.STATE_BUFFERING -> PlayState.Pause
+            else -> PlayState.Idle
+        }
+        if (active.isPlaying) failedTracks.clear()
+        readProgress(active)
+        if (active.isPlaying || active.playbackState == Player.STATE_BUFFERING && active.playWhenReady) {
+            if (progressJob == null) {
+                progressJob = scope.launch {
+                    while (isActive) {
+                        delay(500)
+                        readProgress(active)
+                    }
+                }
+            }
+        } else {
+            cancelProgressUpdates()
+        }
+    }
+
+    private fun readProgress(active: Player) {
+        _songDuration.value = active.duration.coerceAtLeast(0L)
+        _playProgress.value = active.currentPosition.coerceAtLeast(0L)
+        _bufferedPosition.value = active.bufferedPosition.coerceAtLeast(0L)
+    }
+
+    private fun cancelProgressUpdates() {
+        progressJob?.cancel()
+        progressJob = null
+    }
+
+    private fun select(song: MediaItem?) {
+        if (!sameTrack(_currentSong.value, song)) _currentSong.value = song
+        val mediaId = song?.mediaId.orEmpty()
+        if (queueRestored && AppStore.currentSongId != mediaId) AppStore.currentSongId = mediaId
+    }
+
+    private fun sameTrack(first: MediaItem?, second: MediaItem?) =
+        first == second &&
+            first?.mediaMetadata?.getLrc() == second?.mediaMetadata?.getLrc() &&
+            first?.mediaMetadata?.getState() == second?.mediaMetadata?.getState()
 
     override fun setSleepTimer(min: Long) {
         stopSleepTimer()
-
-        mSleepTimer = object : CountDownTimer(TimeUnit.MINUTES.toMillis(min), 1000) {
-            override fun onTick(p0: Long) {
-                _sleepTimer.value = p0
+        val duration = TimeUnit.MINUTES.toMillis(min)
+        if (duration <= 0) return
+        _sleepTimer.value = duration
+        timer = object : CountDownTimer(duration, 1000) {
+            override fun onTick(remaining: Long) {
+                _sleepTimer.value = remaining
             }
 
             override fun onFinish() {
@@ -463,10 +376,10 @@ class PlayerControllerImpl(
     }
 
     override fun stopSleepTimer() {
+        timer?.cancel()
+        timer = null
         _sleepTimer.value = 0
-        mSleepTimer?.cancel()
-        mSleepTimer = null
     }
 
-    override fun isSleepTimer() = mSleepTimer != null
+    override fun isSleepTimer() = timer != null
 }

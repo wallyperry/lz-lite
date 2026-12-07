@@ -59,7 +59,8 @@
         <activity
             android:name=".ui.screen.MainActivity"
             android:configChanges="uiMode"
-            android:launchMode="singleTop" />
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.screen.MusicActivity"
             android:configChanges="uiMode"
